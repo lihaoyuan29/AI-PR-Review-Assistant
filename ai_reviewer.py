@@ -1,60 +1,43 @@
 import os
 from openai import OpenAI
 
-def review_code(diff_text, api_key):
+def review_code_with_context(diff_text, full_files_text, api_key):
     """
-    调用 DeepSeek 大模型对代码变更进行审查
+    【升级版】：结合代码差异与全文件上下文进行更精准的评审
     """
-    # 初始化 OpenAI 客户端，将其指向 DeepSeek 的官方接口
-    client = OpenAI(
-        api_key=api_key,
-        base_url="https://api.deepseek.com" # DeepSeek 的官方兼容 endpoint
-    )
+    client = OpenAI(api_key=api_key, base_url="https://api.deepseek.com")
 
-    # System Prompt：给大模型设定专业人设和任务目标
-    system_prompt = """你是一个资深的研发工程师和代码审查专家。
-请对以下传入的 PR 代码变更（Diff 格式）进行严谨的审查。
+    # 升级提示词：指导 AI 如何利用上下文规避误报
+    system_prompt = """你是一个顶尖的架构师和代码审查专家。
+现在同时为你提供本次 PR 的【代码差异 (Diff)】以及这些涉及文件的【修改后完整代码 (Full Context)】。
+
+请利用完整代码作为上下文背景，对照 Diff 中的修改行进行深度审查。
 你的任务是：
-1. 【变更总结】：用一两句话概括这段代码修改了什么。
-2. 【风险识别】：指出潜在的 Bug、性能隐患、逻辑漏洞或不规范的地方。
-3. 【审查建议】：给出具体的修改建议（如果没有大问题，请予以肯定）。
-请保持输出格式清晰，语言精炼专业。"""
+1. 【变更总结】：概括本次修改的核心业务逻辑。
+2. 【风险识别】：审查修改行是否会引发全局 Bug（例如：修改了某个函数签名是否导致同文件其他地方调用报错、是否产生死循环、空指针等）。请利用全文件上下文来核实，如果该风险在完整代码上下文中被妥善处理了，请勿误报。
+3. 【审查建议】：给出精炼、可落地的修改意见。
 
-    print("🤖 正在呼叫 DeepSeek AI 引擎进行代码分析，请稍候...\n")
+请保持格式清晰，重点突出，切勿提出无关痛痒的排版建议。"""
+
+    user_content = f"""
+【1. 代码差异 (Diff)】：
+{diff_text}
+
+【2. 涉及文件的完整上下文 (Full Context)】：
+{full_files_text}
+"""
+
+    print("🤖 正在呼叫 DeepSeek 深度审查引擎（结合全文件上下文），请稍候...\n")
 
     try:
-        # 调用大模型对话接口
         response = client.chat.completions.create(
-            model="deepseek-chat", # 使用 DeepSeek 核心模型
+            model="deepseek-chat",
             messages=[
                 {"role": "system", "content": system_prompt},
-                {"role": "user", "content": f"以下是 PR 的代码变更内容：\n{diff_text}"}
+                {"role": "user", "content": user_content}
             ],
-            temperature=0.3 # 审查代码需要严谨，稍微调低随机性（0.0 ~ 1.0）
+            temperature=0.2 # 进一步降低随机性，提升准确度
         )
         return response.choices[0].message.content
     except Exception as e:
         return f"❌ 大模型接口调用失败: {e}"
-
-# 本地测试模块
-if __name__ == "__main__":
-    # ⚠️ 请在这里填入你的真实 DeepSeek API Key 进行本地测试
-    TEST_API_KEY = "your_api_key_here"
-    
-    # 这是一个伪造的 Diff 数据，模拟一个存在隐患的 Python 函数修改
-    mock_diff = """
-    @@ -1,4 +1,5 @@
-    -def add_numbers(a, b):
-    -    return a + b
-    +def calculate_total(price, tax_rate):
-    +    # 没做类型检查，如果传入字符串会报错
-    +    return price + price * tax_rate
-    """
-
-    if TEST_API_KEY.startswith("sk-xxxx"):
-        print("⚠️ 提示：请先在代码底部填入你的真实 DeepSeek API Key 再运行测试！")
-    else:
-        review_result = review_code(mock_diff, TEST_API_KEY)
-        print("================ AI Review 结果 ================\n")
-        print(review_result)
-        print("\n=================================================")
